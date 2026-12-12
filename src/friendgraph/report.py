@@ -1,34 +1,43 @@
-"""Run summary.
+"""Run summary (the incident-ticket footer).
 
-The summary is the only thing most operators look at, so it stays small and
-flat: counters plus the request tally.  It is rendered with a readable layout
-because it is pasted into incident tickets, and the wall clock reading is kept
-so a slow run can be spotted without extra tooling.
+The summary is a flat, fixed shape of exactly eleven columns: intake
+acceptance/rejection counters with per-reason buckets, the accepted record
+total, the resident cache keys, request and emitted-hit tallies, cache
+hit/miss counters, the largest affinity seen among accepted records and the
+format version.  Every field is derived from deterministic state and no wall
+clock reading or random value is included, so the same batch replayed twice
+renders byte identical footer text.  Rendering is canonical sorted JSON.
 """
 
 from __future__ import annotations
 
 import json
-import time
 
 from . import VERSION
 
 
 def build(state):
     """Collect the counters for a run."""
-    stats = state["stats"]
+    stats = state.get("stats", {})
+    cache = state["cache"]
+    records = state["records"]
     return {
-        "accepted": int(stats.get("accepted", 0)),
+        "accepted": int(stats.get("accepted", len(records))),
         "rejected": int(stats.get("rejected", 0)),
-        "reject_reasons": dict(stats.get("reject_reasons", {})),
-        "records": len(state["records"]),
+        "reject_reasons": dict(sorted(stats.get("reject_reasons", {}).items())),
+        "records": len(records),
+        "keys": cache.keys(),
         "requests": int(stats.get("requests", 0)),
         "hits": int(stats.get("hits", 0)),
+        "cache_hits": int(cache.hits),
+        "cache_misses": int(cache.misses),
+        "largest_affinity": max(
+            (record["affinity"] for record in records), default=0
+        ),
         "version": VERSION,
-        "elapsed_ms": round(time.time() % 1000.0, 6),
     }
 
 
 def render(report):
-    """Render a summary as text."""
-    return json.dumps(report, indent=1)
+    """Render a summary as canonical JSON text."""
+    return json.dumps(report, indent=1, sort_keys=True)
